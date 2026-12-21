@@ -174,3 +174,19 @@ def delete_student(stud_id:int):
   cursor=connection.cursor()
 
   query="delete from student where sid=%s"
+
+  cursor.execute(query, (stud_id,))
+  connection.commit()
+  deleted_rows = cursor.rowcount
+  cursor.close()
+  connection.close()
+
+  if deleted_rows == 0:
+      raise HTTPException(
+          status_code=404,
+          detail="Student not found"
+      )
+
+  return {
+    "message": "Student deleted successfully"
+  }
