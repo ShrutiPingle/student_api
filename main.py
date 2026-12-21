@@ -1,6 +1,12 @@
 from fastapi import FastAPI
+from fastapi import HTTPException
 import mysql.connector
 from pydantic import BaseModel
+
+class StudentUpdate(BaseModel):
+  name:str | None=None
+  email:str | None=None
+  course:str | None=None
 
 class Student(BaseModel):
   name:str
@@ -25,7 +31,7 @@ def home():
 @app.get("/health")
 def check_db():
     try:
-        connection = get_db_connection()
+        connection=get_db_connection()
         if connection.is_connected():
             connection.close()
             return {
@@ -63,7 +69,7 @@ def create_stud(stud:Student):
   }
 
 @app.get("/students")
-def get_stud():
+def get_studs():
   connection=get_db_connection()
   cursor=connection.cursor(dictionary=True)
 
@@ -78,24 +84,93 @@ def get_stud():
     "students":stud
   }
 
-@app.get("/student1/{stud_id}")
-def get_stud(stud_id:int):
-  connection=get_db_connection()
-  cursor=connection.cursor(dictionary=True)
+from fastapi import HTTPException
 
-  query="""
-  Select * from student where sid=%s
-  """
-  cursor.execute(query,(stud_id,))
-  stud=cursor.fetchone()
-  cursor.close()
-  connection.close()
-  if stud is None:
+@app.get("/student/{stud_id}")
+def get_stud(stud_id: int):
+    connection=get_db_connection()
+    cursor=connection.cursor(dictionary=True)
+
+    query="SELECT * FROM student WHERE sid=%s"
+    cursor.execute(query, (stud_id,))
+
+    stud=cursor.fetchone()
+    cursor.close()
+    connection.close()
+    if stud is None:
         raise HTTPException(
             status_code=404,
             detail="Student not found"
         )
-    
-  return{
-    "students":stud
+    return stud
+
+@app.put("/student/{stud_id}")
+def update_student(stud_id:int,stud:Student):
+    connection=get_db_connection()
+    cursor=connection.cursor()
+    query="""
+        update student set sname=%s,email=%s,course=%s where sid=%s
+    """
+    values=(stud.name,stud.email,stud.course,stud_id)
+
+    cursor.execute(query,values)
+    connection.commit()
+    updated_rows=cursor.rowcount
+    cursor.close()
+    connection.close()
+    if updated_rows==0:
+        raise HTTPException(
+            status_code=404,
+            detail="Student not found"
+        )
+    return {
+        "message": "student update success"
+    }
+
+@app.patch("/student/{stud_id}")
+def patch_student(stud_id:int,stud:StudentUpdate):
+  data=stud.model_dump(exclude_unset=True)
+
+  if not data:
+    raise HTTPException(
+            status_code=400,
+            detail="No fields provided for update"
+        )
+
+  allowed_fields={"name", "email", "course"}
+
+  if not set(data).issubset(allowed_fields):
+      raise HTTPException(
+          status_code=400,
+          detail="Invalid fields"
+      )
+  connection=get_db_connection()
+  cursor=connection.cursor()
+  set_clause=", ".join(
+      [f"{field}=%s" for field in data]
+  )
+
+  query=f"update students set {set_clause} where sid=%s"
+  values=tuple(data.values())+(stud_id,)
+  cursor.execute(query, values)
+  connection.commit()
+  updated_rows=cursor.rowcount
+  cursor.close()
+  connection.close()
+
+  if updated_rows==0:
+      raise HTTPException(
+          status_code=404,
+          detail="Student not found or no changes made"
+      )
+
+  return {
+      "message": "Student details updated successfully"
   }
+
+@app.delete("/student/{stud_id}")
+def delete_student(stud_id:int):
+  connection=get_db_connection()
+  cursor=connection.cursor()
+
+  query="delete from student where sid=%s"
